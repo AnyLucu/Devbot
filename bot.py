@@ -16,7 +16,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -1510,31 +1510,60 @@ def build_app(settings: Settings, dry_run: bool = False) -> Application:
     return app
 
 
-def _start_health_server() -> None:
-    """Serve a lightweight HTTP 200 endpoint when PORT is set (e.g. Render Web Service)."""
-    raw_port = os.getenv("PORT", "").strip()
-    if not raw_port:
-        return
-    try:
-        port = int(raw_port)
-    except ValueError:
-        log.warning("Invalid PORT value %r; skipping health server.", raw_port)
-        return
+def _start_health_server(port: int | None = None) -> ThreadingHTTPServer | None:
+    """Serve lightweight HTTP 200 GET/HEAD endpoints for Render & UptimeRobot."""
+    if port is None:
+        raw_port = os.getenv("PORT", "").strip()
+        if not raw_port:
+            return None
+        try:
+            port = int(raw_port)
+        except ValueError:
+            log.warning("Invalid PORT value %r; skipping health server.", raw_port)
+            return None
+
+    started_at = time.monotonic()
 
     class _HealthHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
+        def _send_headers(self, code: int, content_type: str = "application/json; charset=utf-8", length: int = 0) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(b"ok")
+
+        def _handle(self, send_body: bool) -> None:
+            path = self.path.split("?", 1)[0].rstrip("/") or "/"
+            if path == "/favicon.ico":
+                self._send_headers(204, "image/x-icon", 0)
+                return
+            if path not in {"/", "/health", "/healthz", "/ping"}:
+                body = b'{"status":"not_found"}'
+                self._send_headers(404, length=len(body))
+                if send_body:
+                    self.wfile.write(body)
+                return
+            body = json.dumps(
+                {"status": "ok", "uptime_s": int(time.monotonic() - started_at)}
+            ).encode("utf-8")
+            self._send_headers(200, length=len(body))
+            if send_body:
+                self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            self._handle(send_body=True)
+
+        def do_HEAD(self) -> None:
+            self._handle(send_body=False)
 
         def log_message(self, format: str, *args) -> None:
             return
 
-    server = HTTPServer(("0.0.0.0", port), _HealthHandler)
+    server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    log.info("Health check server listening on port %s", port)
+    log.info("Health check server listening on port %s (/health)", port)
+    return server
 
 
 def main() -> None:

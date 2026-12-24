@@ -1,0 +1,4 @@
+-r requirements.txt
+# Local CPU inference backend (GGUF / llama.cpp).
+# On platforms without prebuilt wheels this compiles from source (needs cmake + a C++ compiler).
+llama-cpp-python>=0.3.0
