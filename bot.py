@@ -1511,16 +1511,18 @@ def build_app(settings: Settings, dry_run: bool = False) -> Application:
 
 
 def _start_health_server(port: int | None = None) -> ThreadingHTTPServer | None:
-    """Serve lightweight HTTP 200 GET/HEAD endpoints for Render & UptimeRobot."""
+    """Serve lightweight HTTP 200 GET/HEAD endpoints on 0.0.0.0:$PORT for Render & UptimeRobot."""
     if port is None:
         raw_port = os.getenv("PORT", "").strip()
         if not raw_port:
-            return None
+            if not os.getenv("RENDER", "").strip():
+                return None
+            raw_port = "10000"
         try:
             port = int(raw_port)
         except ValueError:
-            log.warning("Invalid PORT value %r; skipping health server.", raw_port)
-            return None
+            log.warning("Invalid PORT value %r; falling back to 10000.", raw_port)
+            port = 10000
 
     started_at = time.monotonic()
 
@@ -1559,10 +1561,14 @@ def _start_health_server(port: int | None = None) -> ThreadingHTTPServer | None:
         def log_message(self, format: str, *args) -> None:
             return
 
-    server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
+    class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+
+    server = _ReusableThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    log.info("Health check server listening on port %s (/health)", port)
+    log.info("Health check server listening on 0.0.0.0:%s (/health)", port)
+    print(f"Listening on 0.0.0.0:{port}", flush=True)
     return server
 
 
