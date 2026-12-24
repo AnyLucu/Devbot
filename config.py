@@ -51,6 +51,9 @@ class Settings:
     groq_api_key: str = ""
     groq_model: str = "qwen/qwen3.8-27b"
     disable_local_model: bool = False
+    magic_model_path: Path = BASE_DIR / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -81,4 +84,7 @@ class Settings:
             groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
             groq_model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b").strip() or "qwen/qwen3.8-27b",
             disable_local_model=_bool("DISABLE_LOCAL_MODEL", False),
+            magic_model_path=path("MAGIC_MODEL_PATH", "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"),
+            cloudflare_account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip(),
+            cloudflare_api_token=os.getenv("CLOUDFLARE_API_TOKEN", "").strip(),
         )

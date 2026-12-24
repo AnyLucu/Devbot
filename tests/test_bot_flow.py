@@ -20,14 +20,18 @@ from bot import (
     BotState,
     change_callback,
     change_command,
+    del_command,
     handle_chat_member,
     handle_message,
     handle_sticker,
+    img_command,
     local_command,
+    magic_command,
     on_startup,
     on_stop,
     qwen_command,
     reload_command,
+    reply_command,
     reset_command,
     send_reply,
     start_command,
@@ -631,6 +635,232 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
             reloaded = make_state(tmp_path)
             self.assertEqual(reloaded.usage["qwen"]["total_tokens"], 30)
             self.assertEqual(reloaded.usage["local"]["requests"], 1)
+
+    async def test_magic_command_is_owner_only_and_switches_backend(self) -> None:
+        class FakeMagic:
+            last_usage = {"prompt_tokens": 12, "completion_tokens": 6, "total_tokens": 18, "latency_ms": 300}
+
+            def generate(self, messages, max_tokens, temperature):
+                return "hehe from magic qwen 1.5b! 🌸"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state = make_state(tmp_path)
+            state.magic_backend = FakeMagic()
+            bot = FakeBot()
+            ctx = FakeContext(state, bot)
+
+            # Non-owner is blocked even in private chat or admin role.
+            other_msg = FakeMessage("/magic")
+            other_upd = SimpleNamespace(
+                effective_message=other_msg,
+                effective_chat=SimpleNamespace(id=-100, type="supergroup"),
+                effective_user=SimpleNamespace(id=99, is_bot=False, username="random_user"),
+            )
+            await magic_command(other_upd, ctx)
+            self.assertIn("only the owner", other_msg.replies[0][0].lower())
+            self.assertNotEqual(state.active_backend_name(-100), "magic")
+
+            # Owner (@anylucu_alt) enables /magic.
+            owner_msg = FakeMessage("/magic")
+            owner_upd = SimpleNamespace(
+                effective_message=owner_msg,
+                effective_chat=SimpleNamespace(id=-100, type="supergroup"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="AnyLucu_Alt"),
+            )
+            await magic_command(owner_upd, ctx)
+            self.assertEqual(state.active_backend_name(-100), "magic")
+
+            reply_msg = FakeMessage("nezuko hi")
+            await handle_message(make_update(reply_msg, chat_type="supergroup"), ctx)
+            self.assertEqual(reply_msg.replies[0][0], "hehe from magic qwen 1.5b! 🌸")
+            self.assertEqual(state.usage["magic"]["requests"], 1)
+
+            # Owner turns /magic off.
+            off_msg = FakeMessage("/magic off")
+            off_upd = SimpleNamespace(
+                effective_message=off_msg,
+                effective_chat=SimpleNamespace(id=-100, type="supergroup"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="anylucu_alt"),
+            )
+            await magic_command(off_upd, FakeContext(state, bot, args=["off"]))
+            self.assertEqual(state.active_backend_name(-100), "local")
+
+    async def test_del_command_owner_only_and_parses_link(self) -> None:
+        class DeleteBot(FakeBot):
+            def __init__(self) -> None:
+                super().__init__()
+                self.deleted: list[tuple] = []
+
+            async def delete_message(self, chat_id, message_id):
+                self.deleted.append((chat_id, message_id))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = make_state(Path(tmp))
+            bot = DeleteBot()
+
+            # Non-owner is blocked.
+            bad_msg = FakeMessage("/del https://t.me/tornado_discussions/51537")
+            bad_upd = SimpleNamespace(
+                effective_message=bad_msg,
+                effective_chat=SimpleNamespace(id=-100, type="supergroup"),
+                effective_user=SimpleNamespace(id=99, is_bot=False, username="stranger"),
+            )
+            await del_command(
+                bad_upd,
+                FakeContext(state, bot, args=["https://t.me/tornado_discussions/51537"]),
+            )
+            self.assertEqual(bot.deleted, [])
+            self.assertIn("only the owner", bad_msg.replies[0][0].lower())
+
+            # Owner (@anylucu_alt) can delete by t.me link.
+            ok_msg = FakeMessage("/del https://t.me/tornado_discussions/51537")
+            ok_upd = SimpleNamespace(
+                effective_message=ok_msg,
+                effective_chat=SimpleNamespace(id=-100, type="private"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="AnyLucu_Alt"),
+            )
+            await del_command(
+                ok_upd,
+                FakeContext(state, bot, args=["https://t.me/tornado_discussions/51537"]),
+            )
+            self.assertEqual(bot.deleted, [("@tornado_discussions", 51537)])
+            self.assertIn("Deleted message 51537", ok_msg.replies[0][0])
+
+    async def test_img_command_sends_photo(self) -> None:
+        from unittest.mock import patch
+        from image_gen import GeneratedImage
+
+        class PhotoMessage(FakeMessage):
+            def __init__(self, text: str) -> None:
+                super().__init__(text)
+                self.photos: list[tuple[bytes, dict]] = []
+
+            async def reply_photo(self, photo, **kwargs) -> None:
+                self.photos.append((photo, kwargs))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = make_state(Path(tmp))
+            bot = FakeBot()
+            ctx = FakeContext(state, bot)
+
+            empty = PhotoMessage("/img")
+            await img_command(make_update(empty), ctx)
+            self.assertIn("Usage: /img", empty.replies[0][0])
+
+            fake_img = GeneratedImage(data=b"\xff\xd8\xff" + b"0" * 1000, provider="flux-1-schnell", latency_ms=1400)
+            ok = PhotoMessage("/img cute cat")
+            with patch("bot.generate_image", return_value=fake_img):
+                await img_command(make_update(ok), FakeContext(state, bot, args=["cute", "cat"]))
+            self.assertEqual(len(ok.photos), 1)
+            self.assertIn("1.4s", ok.photos[0][1]["caption"])
+            self.assertIn("flux-1-schnell", ok.photos[0][1]["caption"])
+
+    async def test_reply_command_owner_only_and_preserves_text(self) -> None:
+        class ReplyBot(FakeBot):
+            def __init__(self) -> None:
+                super().__init__()
+                self.calls: list[dict] = []
+
+            async def send_message(self, **kwargs):
+                self.calls.append(kwargs)
+                return SimpleNamespace(message_id=999)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = make_state(Path(tmp))
+            bot = ReplyBot()
+
+            # Any user (not just owner) can use /reply.
+            user_msg = FakeMessage("/reply https://t.me/air_discussion/73765 hi from member")
+            user_upd = SimpleNamespace(
+                effective_message=user_msg,
+                effective_chat=SimpleNamespace(id=-100, type="supergroup"),
+                effective_user=SimpleNamespace(id=99, is_bot=False, username="someone"),
+            )
+            await reply_command(user_upd, FakeContext(state, bot))
+            self.assertEqual(
+                bot.calls[-1],
+                {
+                    "chat_id": "@air_discussion",
+                    "reply_to_message_id": 73765,
+                    "text": "hi from member",
+                },
+            )
+
+            # Owner replies via t.me link preserving text and newlines.
+            ok_msg = FakeMessage("/reply https://t.me/air_discussion/73765 line 1\nline 2")
+            ok_upd = SimpleNamespace(
+                effective_message=ok_msg,
+                effective_chat=SimpleNamespace(id=-100, type="private"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="AnyLucu_Alt"),
+            )
+            await reply_command(ok_upd, FakeContext(state, bot))
+            self.assertEqual(
+                bot.calls[-1],
+                {
+                    "chat_id": "@air_discussion",
+                    "reply_to_message_id": 73765,
+                    "text": "line 1\nline 2",
+                },
+            )
+            self.assertIn("#999", ok_msg.replies[0][0])
+
+            # Owner replies via numeric message ID in current chat.
+            id_msg = FakeMessage("/reply 42 hey cutie")
+            id_upd = SimpleNamespace(
+                effective_message=id_msg,
+                effective_chat=SimpleNamespace(id=-1003873616040, type="supergroup"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="anylucu_alt"),
+            )
+            await reply_command(id_upd, FakeContext(state, bot))
+            self.assertEqual(
+                bot.calls[-1],
+                {
+                    "chat_id": -1003873616040,
+                    "reply_to_message_id": 42,
+                    "text": "hey cutie",
+                },
+            )
+
+            # Replying directly to a message with `/reply <text>` redirects there & deletes command.
+            bot.deleted = []
+
+            async def _delete(chat_id, message_id):
+                bot.deleted.append((chat_id, message_id))
+
+            bot.delete_message = _delete
+            replied_target = FakeMessage("original text")
+            replied_target.message_id = 77
+            replied_target.from_user = SimpleNamespace(id=9, first_name="Riya")
+            redir_msg = FakeMessage("/reply redirect this text", reply_to_message=replied_target)
+            redir_msg.message_id = 78
+            redir_upd = SimpleNamespace(
+                effective_message=redir_msg,
+                effective_chat=SimpleNamespace(id=-1003873616040, type="supergroup"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="anylucu_alt"),
+            )
+            await reply_command(redir_upd, FakeContext(state, bot))
+            self.assertEqual(
+                bot.calls[-1],
+                {
+                    "chat_id": -1003873616040,
+                    "reply_to_message_id": 77,
+                    "text": "redirect this text",
+                },
+            )
+            self.assertEqual(bot.deleted, [(-1003873616040, 78)])
+
+            # Bare `/reply` while replying triggers the bot to reply directly to that message.
+            bare_msg = FakeMessage("/reply", reply_to_message=replied_target)
+            bare_msg.message_id = 79
+            bare_upd = SimpleNamespace(
+                effective_message=bare_msg,
+                effective_chat=SimpleNamespace(id=-1003873616040, type="supergroup"),
+                effective_user=SimpleNamespace(id=55, is_bot=False, username="anylucu_alt"),
+            )
+            await reply_command(bare_upd, FakeContext(state, bot))
+            self.assertEqual(len(replied_target.replies), 1)
+            self.assertEqual(bot.deleted[-1], (-1003873616040, 79))
 
     async def test_sticker_understanding_vision_and_fallback(self) -> None:
         captured_messages: list = []

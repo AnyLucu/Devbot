@@ -34,6 +34,7 @@ from telegram.ext import (
 
 from activation import ActivationRule, load_activation_words, match_activation
 from config import Settings
+from image_gen import generate_image
 from llm import (
     MAX_CONTEXT_CHARS,
     Backend,
@@ -57,6 +58,9 @@ AMBIENT_GROUP_LINES = 6
 TYPING_REFRESH_SECONDS = 4.0
 ANONYMOUS_ADMIN_ID = 1087968824
 RELOAD_ALLOWED_USERNAMES = frozenset({"anylucu_alt"})
+TME_LINK_RE = re.compile(
+    r"^(?:https?://)?(?:t\.me|telegram\.me)/(?:c/(\d+)|([A-Za-z0-9_]+))/(\d+)(?:\?.*)?$"
+)
 MARKINIM_BOT_USERNAME = "markinimbot"
 MARKINIM_TRIGGER_RE = re.compile(r"(?<!\w)#(?:fce|adb)(?!\w)", re.IGNORECASE)
 STARTUP_MESSAGE = "Hii cuties! I'm awake and turned on now~"
@@ -116,6 +120,8 @@ _TORNADO_HINT_WORDS = ("tornado", "redmi 15c", "redmi 15r", "redmi 17c", "poco c
 
 BOT_COMMANDS = [
     BotCommand("start", "Say hi to me"),
+    BotCommand("img", "Generate an image fast"),
+    BotCommand("reply", "Reply to a message"),
     BotCommand("change", "Switch personality"),
     BotCommand("qwen", "Switch to Groq Qwen model"),
     BotCommand("local", "Switch back to local model"),
@@ -215,7 +221,7 @@ def _load_chat_backends(path: Path) -> dict[int, str]:
                 chat_id = int(key)
             except (TypeError, ValueError):
                 continue
-            if value in {"local", "qwen"}:
+            if value in {"local", "qwen", "magic"}:
                 result[chat_id] = value
     return result
 
@@ -286,6 +292,14 @@ def _default_usage() -> dict:
             "last_latency_ms": 0,
             "total_latency_ms": 0,
         },
+        "magic": {
+            "requests": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "last_latency_ms": 0,
+            "total_latency_ms": 0,
+        },
     }
 
 
@@ -298,7 +312,7 @@ def _load_usage(path: Path) -> dict:
     except (json.JSONDecodeError, OSError):
         return base
     if isinstance(data, dict):
-        for bucket in ("qwen", "local"):
+        for bucket in ("qwen", "local", "magic"):
             src = data.get(bucket)
             if isinstance(src, dict):
                 for key, default_val in base[bucket].items():
@@ -344,6 +358,14 @@ def _format_usage(usage: dict, active_name: str, groq_model: str, local_model: s
     if loc["last_latency_ms"]:
         l_line += f" | last {loc['last_latency_ms']}ms (avg {l_avg}ms)"
     lines.append(l_line)
+
+    mg = usage.get("magic") or {}
+    if mg.get("requests"):
+        m_avg = int(mg["total_latency_ms"] / mg["requests"])
+        lines.append(
+            f"Magic (Qwen2.5-1.5B): {mg['requests']} reqs | "
+            f"{mg['total_tokens']:,} tokens | last {mg['last_latency_ms']}ms (avg {m_avg}ms)"
+        )
     return "\n".join(lines)
 
 
@@ -364,6 +386,7 @@ class BotState:
     usage_file: Path
     usage: dict = field(default_factory=_default_usage)
     groq_backend: Backend | None = None
+    magic_backend: Backend | None = None
     chat_backends: dict[int, str] = field(default_factory=dict)
     known_chats: set[int] = field(default_factory=set)
     ambient: dict[int, deque[str]] = field(default_factory=dict)
@@ -435,10 +458,22 @@ class BotState:
             known_chats=_load_known_chats(chats_file, settings.allowed_chat_ids),
         )
 
+    def ensure_magic_backend(self) -> Backend:
+        if self.magic_backend is None:
+            self.magic_backend = LlamaBackend(
+                self.settings.magic_model_path,
+                n_ctx=self.settings.n_ctx,
+                n_threads=self.settings.n_threads,
+                n_gpu_layers=self.settings.n_gpu_layers,
+            )
+        return self.magic_backend
+
     def active_backend_name(self, chat_id: int) -> str:
         # Start on Qwen whenever Groq is configured; fall back to local if unavailable.
         default_choice = "qwen" if self.groq_backend is not None else "local"
         choice = self.chat_backends.get(chat_id, default_choice)
+        if choice == "magic" and (self.magic_backend is not None or self.settings.magic_model_path.is_file()):
+            return "magic"
         if choice == "qwen" and self.groq_backend is not None:
             return "qwen"
         if self.backend is not None:
@@ -446,7 +481,10 @@ class BotState:
         return "qwen"
 
     def active_backend(self, chat_id: int) -> Backend:
-        if self.active_backend_name(chat_id) == "qwen" and self.groq_backend is not None:
+        active = self.active_backend_name(chat_id)
+        if active == "magic":
+            return self.ensure_magic_backend()
+        if active == "qwen" and self.groq_backend is not None:
             return self.groq_backend
         if self.backend is not None:
             return self.backend
@@ -454,7 +492,7 @@ class BotState:
         return self.groq_backend
 
     def set_backend(self, chat_id: int, name: str) -> None:
-        if name not in {"local", "qwen"}:
+        if name not in {"local", "qwen", "magic"}:
             raise ValueError(f"Unknown backend {name!r}")
         self.chat_backends[chat_id] = name
         try:
@@ -485,7 +523,7 @@ class BotState:
         bucket["completion_tokens"] += completion_tokens
         bucket["total_tokens"] += total_tokens
         bucket["last_latency_ms"] = latency_ms
-        if backend_name == "local":
+        if backend_name in {"local", "magic"}:
             bucket["total_latency_ms"] += latency_ms
         else:
             for key in ("remaining_requests", "limit_requests", "remaining_tokens", "limit_tokens"):
@@ -891,6 +929,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await update.effective_message.reply_text(
         f"In DMs just message me anytime, cutie! In groups, say {current}, a trigger word (/words), mention {mention_hint}, or reply to me~\n\n"
         "/start - say hi to me\n"
+        "/img <prompt> - generate a quick photo\n"
         "/change [name|number] - switch personality\n"
         f"/qwen - use Groq {state.settings.groq_model} (/qwen off to switch back)\n"
         "/local - switch back to the local model\n"
@@ -953,7 +992,9 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     )
     backend_name = state.active_backend_name(chat.id)
     model_label = (
-        f"Groq ({state.settings.groq_model})"
+        f"Magic ({state.settings.magic_model_path.name})"
+        if backend_name == "magic"
+        else f"Groq ({state.settings.groq_model})"
         if backend_name == "qwen"
         else f"Local ({state.settings.model_path.name})"
     )
@@ -1010,6 +1051,227 @@ async def qwen_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     state.clear_history(chat.id)
     await msg.reply_text(
         f"Yay! Switched to Groq {state.settings.groq_model}~ Use /local to switch back anytime."
+    )
+
+
+async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Generate a fast image via Cloudflare FLUX.1-schnell (if configured) or Pollinations."""
+    state = state_of(context)
+    chat = update.effective_chat
+    msg = update.effective_message
+    if chat is None or not allowed(update, state) or msg is None:
+        return
+    state.record_chat(chat.id)
+    prompt = " ".join(context.args).strip() if context.args else ""
+    if not prompt:
+        await msg.reply_text("Usage: /img <what to draw>, e.g. /img cute anime cat with cherry blossoms 🌸")
+        return
+
+    try:
+        await context.bot.send_chat_action(chat_id=chat.id, action=ChatAction.UPLOAD_PHOTO)
+        img = await asyncio.to_thread(
+            generate_image,
+            prompt,
+            cloudflare_account_id=state.settings.cloudflare_account_id,
+            cloudflare_api_token=state.settings.cloudflare_api_token,
+        )
+    except Exception as exc:
+        log.warning("Image generation failed for chat %s: %s", chat.id, exc)
+        await msg.reply_text("Aww sorry cutie, image generator is busy right now~ Try again in a few seconds! 🥺")
+        return
+
+    secs = img.latency_ms / 1000
+    caption = f"Lo ban gayi cutie~ ✨ ({secs:.1f}s · {img.provider})"
+    try:
+        await msg.reply_photo(photo=img.data, caption=caption)
+    except BadRequest:
+        await context.bot.send_photo(chat_id=chat.id, photo=img.data, caption=caption)
+
+
+async def reply_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Redirect text or an AI reply to a replied-to message, ID, or t.me link."""
+    state = state_of(context)
+    chat = update.effective_chat
+    msg = update.effective_message
+    if chat is None or not allowed(update, state) or msg is None:
+        return
+    state.record_chat(chat.id)
+
+    raw_full = (getattr(msg, "text", None) or "").strip()
+    parts = raw_full.split(None, 2)
+    replied = getattr(msg, "reply_to_message", None)
+
+    target_chat: int | str = chat.id
+    target_msg_id: int | None = None
+    body = ""
+    used_reply_to = False
+
+    if len(parts) >= 2:
+        first_arg = parts[1].strip()
+        m = TME_LINK_RE.match(first_arg)
+        if m:
+            if len(parts) < 3:
+                await msg.reply_text("Usage: /reply <https://t.me/.../12345> <your message>")
+                return
+            num_chat, username, msg_id = m.groups()
+            target_chat = int(f"-100{num_chat}") if num_chat else f"@{username}"
+            target_msg_id = int(msg_id)
+            body = parts[2].strip()
+        elif first_arg.isdigit():
+            if len(parts) < 3:
+                await msg.reply_text("Usage: /reply <message_id> <your message>")
+                return
+            target_msg_id = int(first_arg)
+            body = parts[2].strip()
+        elif replied is not None:
+            # Replying directly to a message with `/reply <your text>` redirects it there.
+            target_msg_id = replied.message_id
+            body = raw_full.split(None, 1)[1].strip()
+            used_reply_to = True
+        else:
+            await msg.reply_text(
+                "Invalid link or ID. Usage: /reply <https://t.me/.../12345 | message_id> <text>, or reply to a message with /reply [text]"
+            )
+            return
+    elif replied is not None:
+        # Bare `/reply` while replying to a message triggers an AI reply directed at it.
+        replied_text = (getattr(replied, "text", None) or getattr(replied, "caption", None) or "").strip()
+        replied_user = getattr(replied, "from_user", None)
+        speaker = _sender_name(replied_user, fallback="")
+        replied_sticker = getattr(replied, "sticker", None)
+        image_url = None
+        if replied_sticker is not None:
+            sticker_note = _sticker_description(replied_sticker)
+            replied_text = f"{replied_text} {sticker_note}".strip()
+            if getattr(state.active_backend(chat.id), "supports_vision", False):
+                image_url = await _fetch_sticker_image_url(context.bot, replied_sticker)
+        if not replied_text:
+            replied_text = "hi"
+        prompt_text = f"{speaker}: {replied_text}" if speaker else replied_text
+        try:
+            await context.bot.delete_message(chat_id=chat.id, message_id=msg.message_id)
+        except Exception:
+            pass
+        redirect_update = type("_RedirectUpdate", (), {
+            "effective_message": replied,
+            "effective_chat": chat,
+            "effective_user": replied_user,
+        })()
+        await _run_generation(
+            redirect_update,  # type: ignore[arg-type]
+            context,
+            state,
+            prompt_text=prompt_text,
+            history_user_text=prompt_text,
+            matched_rule=_match_group_rule(replied_text, state.rules, bot_username=getattr(context.bot, "username", None)),
+            image_url=image_url,
+        )
+        return
+    else:
+        await msg.reply_text(
+            "Usage: /reply <https://t.me/.../12345 | message_id> <text>, or reply to a message with /reply [text]"
+        )
+        return
+
+    try:
+        sent = await context.bot.send_message(
+            chat_id=target_chat,
+            reply_to_message_id=target_msg_id,
+            text=body,
+        )
+    except Exception as exc:
+        await msg.reply_text(f"Could not reply to message {target_msg_id}: {exc}")
+        return
+
+    if used_reply_to:
+        try:
+            await context.bot.delete_message(chat_id=chat.id, message_id=msg.message_id)
+        except Exception:
+            pass
+        return
+    await msg.reply_text(
+        f"Replied to message {target_msg_id} in {target_chat} (sent #{getattr(sent, 'message_id', '?')})~"
+    )
+
+
+async def del_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Owner-only command to delete a message by t.me link, message ID, or reply."""
+    state = state_of(context)
+    chat = update.effective_chat
+    msg = update.effective_message
+    if chat is None or not allowed(update, state) or msg is None:
+        return
+    if not _is_reload_allowed_user(update.effective_user):
+        await msg.reply_text("Sorry cutie, only the owner can use /del~")
+        return
+
+    target_chat: int | str = chat.id
+    target_msg_id: int | None = None
+    if context.args:
+        raw = context.args[0].strip()
+        if raw.isdigit():
+            target_msg_id = int(raw)
+        else:
+            m = TME_LINK_RE.match(raw)
+            if not m:
+                await msg.reply_text("Usage: /del <https://t.me/.../12345 | message_id> or reply with /del")
+                return
+            num_chat, username, msg_id = m.groups()
+            target_chat = int(f"-100{num_chat}") if num_chat else f"@{username}"
+            target_msg_id = int(msg_id)
+    elif msg.reply_to_message is not None:
+        target_msg_id = msg.reply_to_message.message_id
+    else:
+        await msg.reply_text("Usage: /del <https://t.me/.../12345 | message_id> or reply with /del")
+        return
+
+    try:
+        await context.bot.delete_message(chat_id=target_chat, message_id=target_msg_id)
+    except Exception as exc:
+        await msg.reply_text(f"Could not delete message {target_msg_id}: {exc}")
+        return
+    await msg.reply_text(f"Deleted message {target_msg_id} from {target_chat}~")
+
+
+async def magic_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Owner-only command to toggle the local Qwen2.5-1.5B-Instruct backup model."""
+    state = state_of(context)
+    chat = update.effective_chat
+    msg = update.effective_message
+    if chat is None or not allowed(update, state) or msg is None:
+        return
+    if not _is_reload_allowed_user(update.effective_user):
+        await msg.reply_text("Sorry cutie, only the owner can use /magic~")
+        return
+    state.record_chat(chat.id)
+    arg = (context.args[0].strip().lower() if context.args else "")
+    if arg in {"off", "disable", "stop"}:
+        fallback = "qwen" if state.groq_backend is not None else "local"
+        state.set_backend(chat.id, fallback)
+        state.clear_history(chat.id)
+        if not any(v == "magic" for v in state.chat_backends.values()):
+            state.magic_backend = None
+        await msg.reply_text(f"Magic mode off~ Switched back to {fallback}.")
+        return
+    if state.settings.disable_local_model:
+        await msg.reply_text("Local magic model is disabled on this server (DISABLE_LOCAL_MODEL=true).")
+        return
+    if state.magic_backend is None and not state.settings.magic_model_path.is_file():
+        await msg.reply_text(
+            f"Magic model not found at {state.settings.magic_model_path.name}."
+        )
+        return
+    try:
+        await msg.reply_text(f"Loading magic model ({state.settings.magic_model_path.name})...")
+        await asyncio.to_thread(state.ensure_magic_backend)
+    except Exception as exc:
+        log.exception("Failed to load magic model")
+        await msg.reply_text(f"Could not load magic model: {exc}")
+        return
+    state.set_backend(chat.id, "magic")
+    state.clear_history(chat.id)
+    await msg.reply_text(
+        f"✨ Magic mode ON! Using local {state.settings.magic_model_path.name}~ Send /magic off to turn off."
     )
 
 
@@ -1497,10 +1759,15 @@ def build_app(settings: Settings, dry_run: bool = False) -> Application:
     app.bot_data["state"] = state
 
     app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CommandHandler("img", img_command))
+    app.add_handler(CommandHandler("image", img_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("change", change_command))
     app.add_handler(CommandHandler("qwen", qwen_command))
     app.add_handler(CommandHandler("local", local_command))
+    app.add_handler(CommandHandler("magic", magic_command))
+    app.add_handler(CommandHandler("reply", reply_command))
+    app.add_handler(CommandHandler("del", del_command))
     app.add_handler(CommandHandler("usage", usage_command))
     app.add_handler(CommandHandler("words", words_command))
     app.add_handler(CommandHandler("reset", reset_command))

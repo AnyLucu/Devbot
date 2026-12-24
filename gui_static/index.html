@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AnyLucu Bot — Telegram Control</title>
+  <style>
+    :root {
+      --bg-app: #0e1621;
+      --bg-sidebar: #17212b;
+      --bg-header: #17212b;
+      --bg-hover: #202b36;
+      --bg-active: #2b5278;
+      --bg-in: #182533;
+      --bg-out: #2b5278;
+      --bg-input: #242f3d;
+      --border: #0e1621;
+      --line: #232e3c;
+      --text: #f5f5f5;
+      --muted: #7f91a4;
+      --accent: #5288c1;
+      --accent-bright: #6ab3f3;
+      --pink: #ff8ab4;
+      --green: #4dcd5e;
+      --danger: #e56363;
+      --radius: 12px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg-app); color: var(--text); font-family: var(--font); overflow: hidden; }
+
+    .app {
+      display: grid;
+      grid-template-columns: 300px 1fr 310px;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .bot-bar {
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ff7eb3, #7c6bff);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 16px;
+      flex-shrink: 0;
+      color: #fff;
+      position: relative;
+    }
+
+    .avatar .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      border: 2px solid var(--bg-sidebar);
+      position: absolute;
+      right: 0;
+      bottom: 0;
+    }
+
+    .bot-meta { flex: 1; min-width: 0; }
+    .bot-meta .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bot-meta .sub { font-size: 12px; color: var(--muted); }
+
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+
+    .search-wrap { padding: 10px 12px; display: flex; gap: 6px; }
+    .search-input {
+      flex: 1;
+      background: var(--bg-input);
+      border: none;
+      border-radius: 18px;
+      color: var(--text);
+      padding: 8px 14px;
+      font-size: 13px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--muted); }
+
+    .chat-list { flex: 1; overflow-y: auto; padding: 4px 0; }
+    .chat-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: background 0.12s;
+      border-left: 3px solid transparent;
+    }
+    .chat-item:hover { background: var(--bg-hover); }
+    .chat-item.active { background: var(--bg-active); border-left-color: var(--accent-bright); }
+    .chat-item .avatar { width: 44px; height: 44px; font-size: 15px; }
+    .chat-item.tornado .avatar { background: linear-gradient(135deg, #2f80ed, #56ccf2); }
+    .chat-item.air .avatar { background: linear-gradient(135deg, #f2994a, #f2c94c); }
+    .chat-item.private .avatar { background: linear-gradient(135deg, #eb5757, #ff8ab4); }
+
+    .chat-info { flex: 1; min-width: 0; }
+    .chat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+    .chat-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #dbeafe;
+      flex-shrink: 0;
+    }
+    .chat-preview { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+    .chat-item.active .chat-preview { color: #d5e6f7; }
+
+    /* Center chat */
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(82, 136, 193, 0.08), transparent 40%),
+        radial-gradient(circle at 80% 70%, rgba(255, 138, 180, 0.07), transparent 45%),
+        var(--bg-app);
+    }
+
+    .chat-header {
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .header-left { min-width: 0; }
+    .header-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-sub { font-size: 12px; color: var(--muted); margin-top: 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bg-hover);
+      color: var(--accent-bright);
+    }
+    .pill.pink { color: var(--pink); }
+    .pill.green { color: var(--green); }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+      background: rgba(23, 33, 43, 0.8);
+      padding: 18px 24px;
+      border-radius: 16px;
+      font-size: 13px;
+      max-width: 340px;
+      line-height: 1.5;
+    }
+
+    .bubble {
+      max-width: 72%;
+      padding: 9px 13px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+    .bubble.user {
+      align-self: flex-start;
+      background: var(--bg-in);
+      border-bottom-left-radius: 4px;
+    }
+    .bubble.assistant {
+      align-self: flex-end;
+      background: var(--bg-out);
+      border-bottom-right-radius: 4px;
+    }
+    .bubble-role {
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 3px;
+      color: var(--pink);
+    }
+    .bubble.assistant .bubble-role { color: #9fd0ff; }
+
+    /* Composer */
+    .composer-wrap {
+      background: var(--bg-header);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .reply-row { display: flex; gap: 8px; align-items: center; }
+    .reply-input {
+      flex: 1;
+      background: var(--bg-input);
+      border: 1px solid transparent;
+      border-radius: 10px;
+      color: var(--text);
+      padding: 6px 11px;
+      font-size: 12px;
+      outline: none;
+    }
+    .reply-input:focus { border-color: var(--accent); }
+    .reply-input::placeholder { color: var(--muted); }
+
+    .compose-row { display: flex; gap: 8px; align-items: flex-end; }
+    .msg-input {
+      flex: 1;
+      background: var(--bg-input);
+      border: 1px solid transparent;
+      border-radius: 16px;
+      color: var(--text);
+      padding: 10px 14px;
+      font-size: 13.5px;
+      font-family: var(--font);
+      resize: none;
+      max-height: 120px;
+      min-height: 40px;
+      outline: none;
+      line-height: 1.4;
+    }
+    .msg-input:focus { border-color: var(--accent); }
+    .msg-input::placeholder { color: var(--muted); }
+
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s, filter 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-pink { background: rgba(255, 138, 180, 0.18); color: var(--pink); }
+    .btn-pink:hover { background: rgba(255, 138, 180, 0.28); }
+    .btn-ghost { background: var(--bg-input); color: var(--text); }
+    .btn-ghost:hover { background: var(--bg-hover); }
+    .btn-danger { background: rgba(229, 99, 99, 0.18); color: var(--danger); }
+    .btn-danger:hover { background: rgba(229, 99, 99, 0.3); }
+
+    /* Right panel */
+    .controls {
+      background: var(--bg-sidebar);
+      border-left: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--bg-app);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .seg button {
+      background: var(--bg-input);
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: var(--bg-active);
+      color: #fff;
+      border-color: var(--accent-bright);
+    }
+
+    select.field {
+      width: 100%;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    select.field:focus { border-color: var(--accent); }
+
+    .stat-row { display: flex; justify-content: space-between; font-size: 12.5px; gap: 8px; }
+    .stat-row .k { color: var(--muted); }
+    .stat-row .v { font-weight: 600; text-align: right; }
+
+    .file-list { display: flex; flex-direction: column; gap: 5px; }
+    .file-btn {
+      text-align: left;
+      background: var(--bg-input);
+      color: var(--text);
+      border: none;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .file-btn:hover { background: var(--bg-hover); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(760px, 95vw);
+      background: var(--bg-sidebar);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 90vh;
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; }
+    .modal-head h3 { font-size: 15px; }
+    .editor {
+      width: 100%;
+      min-height: 360px;
+      background: var(--bg-app);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+    }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #1f2d3d;
+      color: #fff;
+      border: 1px solid var(--accent);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 200;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.error { border-color: var(--danger); color: #ffd1d1; }
+
+    @media (max-width: 960px) {
+      .app { grid-template-columns: 240px 1fr; }
+      .controls { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="bot-bar">
+        <div class="avatar">A<span class="dot"></span></div>
+        <div class="bot-meta">
+          <div class="name" id="botName">Loading...</div>
+          <div class="sub" id="botSub">@...</div>
+        </div>
+        <button class="icon-btn" id="refreshBtn" title="Refresh from Telegram">↻</button>
+      </div>
+      <div class="search-wrap">
+        <input class="search-input" id="searchInput" placeholder="Search chats..." />
+        <button class="icon-btn" id="addChatBtn" title="Add chat ID or @username">＋</button>
+      </div>
+      <div class="chat-list" id="chatList"></div>
+    </aside>
+
+    <!-- Center Chat View -->
+    <main class="main">
+      <header class="chat-header">
+        <div class="header-left">
+          <div class="header-title" id="activeTitle">Select a chat</div>
+          <div class="header-sub" id="activeSub"></div>
+        </div>
+        <button class="btn btn-danger" id="resetBtn">Reset memory</button>
+      </header>
+
+      <section class="messages" id="messages">
+        <div class="empty-state">Pick a chat on the left to view memory, switch personalities, or send a reply as Nezuko 🌸</div>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="reply-row">
+          <input
+            class="reply-input"
+            id="replyInput"
+            placeholder="Reply to or delete: message ID or https://t.me/.../12345"
+          />
+          <button class="btn btn-danger" id="deleteMsgBtn" title="Delete this message in Telegram" style="padding:5px 10px;font-size:12px;">🗑 Delete</button>
+          <button class="icon-btn" id="clearReplyBtn" title="Clear link/ID">✕</button>
+        </div>
+        <div class="compose-row">
+          <textarea
+            class="msg-input"
+            id="msgInput"
+            rows="1"
+            placeholder="Write a message as the bot... (Enter to send, Shift+Enter newline)"
+          ></textarea>
+          <button class="btn btn-pink" id="rewriteBtn" title="Rewrite draft in current personality using Groq">✨ Nezuko</button>
+          <button class="btn btn-primary" id="sendBtn">Send ➤</button>
+        </div>
+      </footer>
+    </main>
+
+    <!-- Right Control Panel -->
+    <aside class="controls">
+      <div class="card">
+        <div class="card-title">Personality</div>
+        <select class="field" id="personalitySelect"></select>
+        <div style="font-size:11.5px;color:var(--muted)">Saved per chat in state.json</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Model Backend</div>
+        <div class="seg">
+          <button id="btnQwen" data-backend="qwen">Groq Qwen</button>
+          <button id="btnLocal" data-backend="local">Local GGUF</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted)" id="modelHint"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Usage Stats</div>
+        <div id="usageBox"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Edit Prompts & Knowledge</div>
+        <div class="file-list" id="fileList"></div>
+        <div style="font-size:11.5px;color:var(--muted)">After saving, send /reload in Telegram.</div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- File Editor Modal -->
+  <div class="modal-backdrop" id="fileModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modalTitle">Edit file</h3>
+        <button class="icon-btn" id="closeModalBtn">✕</button>
+      </div>
+      <textarea class="editor" id="fileEditor"></textarea>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="cancelModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="saveFileBtn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const S = {
+      data: null,
+      activeChatId: null,
+      editingFile: null,
+      toastTimer: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg, isError = false) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = "toast show" + (isError ? " error" : "");
+      clearTimeout(S.toastTimer);
+      S.toastTimer = setTimeout(() => { el.className = "toast"; }, 2800);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return json;
+    }
+
+    function activeChat() {
+      if (!S.data) return null;
+      return S.data.chats.find((c) => c.id === S.activeChatId) || null;
+    }
+
+    function avatarLetter(chat) {
+      const t = (chat.title || chat.id || "?").trim();
+      return t[0].toUpperCase();
+    }
+
+    function renderSidebar() {
+      const bot = S.data.bot || {};
+      $("botName").textContent = bot.first_name || "Bot";
+      $("botSub").textContent = bot.username ? `@${bot.username}` : "offline";
+
+      const q = $("searchInput").value.trim().toLowerCase();
+      const list = $("chatList");
+      list.replaceChildren();
+
+      for (const chat of S.data.chats) {
+        if (q && !(`${chat.title} ${chat.id} ${chat.codename}`.toLowerCase().includes(q))) continue;
+        const item = document.createElement("div");
+        const kind = chat.codename || chat.type || "";
+        item.className = `chat-item ${kind}` + (chat.id === S.activeChatId ? " active" : "");
+
+        const av = document.createElement("div");
+        av.className = "avatar";
+        av.textContent = avatarLetter(chat);
+
+        const info = document.createElement("div");
+        info.className = "chat-info";
+
+        const top = document.createElement("div");
+        top.className = "chat-top";
+
+        const title = document.createElement("div");
+        title.className = "chat-title";
+        title.textContent = chat.title || chat.id;
+        top.appendChild(title);
+
+        if (chat.codename) {
+          const badge = document.createElement("span");
+          badge.className = "chat-badge";
+          badge.textContent = chat.codename;
+          top.appendChild(badge);
+        }
+
+        const preview = document.createElement("div");
+        preview.className = "chat-preview";
+        preview.textContent = chat.last_message || `${chat.type} · ${chat.id}`;
+
+        info.appendChild(top);
+        info.appendChild(preview);
+        item.appendChild(av);
+        item.appendChild(info);
+        item.addEventListener("click", () => {
+          S.activeChatId = chat.id;
+          render();
+        });
+        list.appendChild(item);
+      }
+    }
+
+    function renderChat() {
+      const chat = activeChat();
+      const box = $("messages");
+      box.replaceChildren();
+      if (!chat) {
+        $("activeTitle").textContent = "Select a chat";
+        $("activeSub").replaceChildren();
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "Pick a chat on the left to view memory, switch personalities, or send a reply as Nezuko 🌸";
+        box.appendChild(empty);
+        return;
+      }
+
+      $("activeTitle").textContent = chat.title || chat.id;
+      const sub = $("activeSub");
+      sub.replaceChildren();
+
+      const idSpan = document.createElement("span");
+      idSpan.textContent = chat.id;
+      sub.appendChild(idSpan);
+
+      if (chat.codename) {
+        const p = document.createElement("span");
+        p.className = "pill green";
+        p.textContent = chat.codename;
+        sub.appendChild(p);
+      }
+
+      const pp = document.createElement("span");
+      pp.className = "pill pink";
+      pp.textContent = chat.personality;
+      sub.appendChild(pp);
+
+      const bp = document.createElement("span");
+      bp.className = "pill";
+      bp.textContent = chat.backend === "qwen" ? S.data.groq_model : S.data.local_model;
+      sub.appendChild(bp);
+
+      if (!chat.messages.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "No saved messages in history.json for this chat yet. Send one below or wait for a mention~";
+        box.appendChild(empty);
+        return;
+      }
+
+      for (const turn of chat.messages) {
+        const b = document.createElement("div");
+        b.className = `bubble ${turn.role === "assistant" ? "assistant" : "user"}`;
+        const role = document.createElement("div");
+        role.className = "bubble-role";
+        role.textContent = turn.role === "assistant" ? (chat.personality || "Bot") : "Chat";
+        const text = document.createElement("div");
+        text.textContent = turn.text;
+        b.appendChild(role);
+        b.appendChild(text);
+        box.appendChild(b);
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addStatRow(parent, k, v) {
+      const row = document.createElement("div");
+      row.className = "stat-row";
+      const ke = document.createElement("span");
+      ke.className = "k";
+      ke.textContent = k;
+      const ve = document.createElement("span");
+      ve.className = "v";
+      ve.textContent = v;
+      row.appendChild(ke);
+      row.appendChild(ve);
+      parent.appendChild(row);
+    }
+
+    function renderControls() {
+      const chat = activeChat();
+      const sel = $("personalitySelect");
+      sel.replaceChildren();
+      for (const name of S.data.personalities) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        if (chat && chat.personality === name) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.disabled = !chat;
+
+      const isQwen = !chat || chat.backend === "qwen";
+      $("btnQwen").classList.toggle("active", Boolean(chat && isQwen));
+      $("btnLocal").classList.toggle("active", Boolean(chat && !isQwen));
+      $("btnQwen").disabled = !chat || !S.data.groq_configured;
+      $("btnLocal").disabled = !chat;
+      $("modelHint").textContent = S.data.groq_configured
+        ? `Groq: ${S.data.groq_model} · Local: ${S.data.local_model}`
+        : `Groq not configured · Local: ${S.data.local_model}`;
+
+      const usage = S.data.usage || {};
+      const q = usage.qwen || {};
+      const loc = usage.local || {};
+      const box = $("usageBox");
+      box.replaceChildren();
+      addStatRow(box, "Groq reqs", `${q.requests || 0}`);
+      addStatRow(box, "Groq tokens", `${(q.total_tokens || 0).toLocaleString()}`);
+      if (q.remaining_requests) {
+        addStatRow(box, "Groq left", `${q.remaining_requests}${q.limit_requests ? "/" + q.limit_requests : ""}`);
+      }
+      if (q.fallbacks) addStatRow(box, "Fallbacks", `${q.fallbacks}`);
+      addStatRow(box, "Local reqs", `${loc.requests || 0}`);
+      addStatRow(box, "Local tokens", `${(loc.total_tokens || 0).toLocaleString()}`);
+
+      const files = $("fileList");
+      files.replaceChildren();
+      for (const fname of S.data.editable_files || []) {
+        const btn = document.createElement("button");
+        btn.className = "file-btn";
+        btn.textContent = `📄 ${fname}`;
+        btn.addEventListener("click", () => openFile(fname));
+        files.appendChild(btn);
+      }
+    }
+
+    function render() {
+      if (!S.data) return;
+      if (!S.activeChatId && S.data.chats.length) S.activeChatId = S.data.chats[0].id;
+      renderSidebar();
+      renderChat();
+      renderControls();
+    }
+
+    async function loadState(refresh = false) {
+      try {
+        S.data = await api(`/api/state${refresh ? "?refresh=1" : ""}`);
+        render();
+        if (refresh) toast("Refreshed from Telegram!");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function sendMsg() {
+      const text = $("msgInput").value.trim();
+      const replyTo = $("replyInput").value.trim();
+      if (!text) return;
+      $("sendBtn").disabled = true;
+      try {
+        const res = await api("/api/send", {
+          method: "POST",
+          body: JSON.stringify({
+            chat_id: S.activeChatId || "",
+            text,
+            reply_to: replyTo,
+          }),
+        });
+        $("msgInput").value = "";
+        $("msgInput").style.height = "auto";
+        S.activeChatId = res.result.chat_id;
+        toast(`Sent! (msg #${res.result.message_id})`);
+        await loadState(false);
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        $("sendBtn").disabled = false;
+      }
+    }
+
+    async function rewriteMsg() {
+      const text = $("msgInput").value.trim();
+      if (!text) return toast("Type a draft first!", true);
+      const chat = activeChat();
+      $("rewriteBtn").disabled = true;
+      try {
+        const res = await api("/api/rewrite", {
+          method: "POST",
+          body: JSON.stringify({
+            text,
+            personality: chat ? chat.personality : (S.data.personalities[0] || "Nezuko"),
+          }),
+        });
+        $("msgInput").value = res.text;
+        toast("Rewritten in character 🌸");
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        $("rewriteBtn").disabled = false;
+      }
+    }
+
+    async function openFile(name) {
+      try {
+        const res = await api(`/api/file?name=${encodeURIComponent(name)}`);
+        S.editingFile = name;
+        $("modalTitle").textContent = `Edit ${name}`;
+        $("fileEditor").value = res.content;
+        $("fileModal").classList.add("open");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    function closeModal() {
+      $("fileModal").classList.remove("open");
+      S.editingFile = null;
+    }
+
+    $("refreshBtn").addEventListener("click", () => loadState(true));
+    $("searchInput").addEventListener("input", renderSidebar);
+    $("clearReplyBtn").addEventListener("click", () => { $("replyInput").value = ""; });
+    $("deleteMsgBtn").addEventListener("click", async () => {
+      const target = $("replyInput").value.trim();
+      if (!target) return toast("Paste a t.me link or message ID first!", true);
+      if (!confirm(`Delete message "${target}" from Telegram?`)) return;
+      $("deleteMsgBtn").disabled = true;
+      try {
+        const res = await api("/api/delete", {
+          method: "POST",
+          body: JSON.stringify({ chat_id: S.activeChatId || "", target }),
+        });
+        $("replyInput").value = "";
+        toast(`Deleted msg #${res.result.message_id} from ${res.result.chat_id}`);
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        $("deleteMsgBtn").disabled = false;
+      }
+    });
+    $("sendBtn").addEventListener("click", sendMsg);
+    $("rewriteBtn").addEventListener("click", rewriteMsg);
+    $("closeModalBtn").addEventListener("click", closeModal);
+    $("cancelModalBtn").addEventListener("click", closeModal);
+
+    $("msgInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMsg();
+      }
+    });
+    $("msgInput").addEventListener("input", (e) => {
+      e.target.style.height = "auto";
+      e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+    });
+
+    $("addChatBtn").addEventListener("click", async () => {
+      const target = prompt("Enter chat ID (e.g. -1003969681826), @username, or a t.me link:");
+      if (!target) return;
+      try {
+        const res = await api("/api/chats/add", {
+          method: "POST",
+          body: JSON.stringify({ target }),
+        });
+        S.activeChatId = res.chat.id;
+        toast(`Added ${res.chat.title}`);
+        await loadState(false);
+      } catch (e) {
+        toast(e.message, true);
+      }
+    });
+
+    $("personalitySelect").addEventListener("change", async (e) => {
+      if (!S.activeChatId) return;
+      try {
+        await api("/api/personality", {
+          method: "POST",
+          body: JSON.stringify({ chat_id: S.activeChatId, personality: e.target.value }),
+        });
+        toast(`Switched to ${e.target.value}`);
+        await loadState(false);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    for (const id of ["btnQwen", "btnLocal"]) {
+      $(id).addEventListener("click", async (e) => {
+        if (!S.activeChatId) return;
+        const backend = e.currentTarget.dataset.backend;
+        try {
+          await api("/api/backend", {
+            method: "POST",
+            body: JSON.stringify({ chat_id: S.activeChatId, backend }),
+          });
+          toast(`Backend set to ${backend}`);
+          await loadState(false);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    }
+
+    $("resetBtn").addEventListener("click", async () => {
+      if (!S.activeChatId) return;
+      if (!confirm("Clear saved memory for this chat?")) return;
+      try {
+        await api("/api/reset", {
+          method: "POST",
+          body: JSON.stringify({ chat_id: S.activeChatId }),
+        });
+        toast("Memory cleared!");
+        await loadState(false);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    $("saveFileBtn").addEventListener("click", async () => {
+      if (!S.editingFile) return;
+      try {
+        await api("/api/file", {
+          method: "POST",
+          body: JSON.stringify({ name: S.editingFile, content: $("fileEditor").value }),
+        });
+        toast(`Saved ${S.editingFile}! Send /reload in Telegram.`);
+        closeModal();
+        await loadState(false);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    loadState(true);
+    setInterval(() => loadState(false), 10000);
+  </script>
+</body>
+</html>

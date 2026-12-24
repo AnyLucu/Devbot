@@ -65,3 +65,5 @@ sql - help design or tune the SQL query/schema safely
 git - give exact git commands and explain how to recover if something goes wrong
 docker - help troubleshoot Dockerfile, Compose, or container issues with concrete commands
 summarize - summarize the pasted text into crisp bullet points with key decisions and action items
+tester - say you want to be the tester this time
+needed - ask what the want

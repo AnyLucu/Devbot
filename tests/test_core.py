@@ -20,10 +20,10 @@ class ActivationTests(unittest.TestCase):
     def test_parses_real_file(self) -> None:
         rules = load_activation_words(ROOT / "activation_words.txt")
         words = [r.word for r in rules]
-        self.assertIn("help", words)
-        self.assertIn("review", words)
+        for expected in ("nezuko", "tornado", "air", "mt6835", "init_boot", "help", "review"):
+            self.assertIn(expected, words)
         help_rule = next(r for r in rules if r.word == "help")
-        self.assertIn("very detailed instructions", help_rule.guidance)
+        self.assertIn("step-by-step", help_rule.guidance.lower())
 
     def test_parsing_custom_file_and_ordering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,9 +60,9 @@ class ActivationTests(unittest.TestCase):
 class PersonalityTests(unittest.TestCase):
     def test_parses_real_file(self) -> None:
         people = load_personalities(ROOT / "personalities.txt")
-        self.assertGreaterEqual(len(people), 3)
-        self.assertIn("Staff Engineer", people)
-        self.assertIn("mentor", "\n".join(people).lower())
+        self.assertGreaterEqual(len(people), 2)
+        self.assertIn("Nezuko", people)
+        self.assertIn("Developer Nezuko", people)
 
     def test_store_persistence_and_resolve(self) -> None:
         people = load_personalities(ROOT / "personalities.txt")
@@ -99,7 +99,7 @@ class PromptTests(unittest.TestCase):
             rule=rule,
         )
         self.assertIn("Be terse.", system)
-        self.assertIn("very detailed instructions", system)
+        self.assertIn("step-by-step", system.lower())
         messages = build_messages(
             system_prompt=system,
             history=[ChatTurn("user", "prior question"), ChatTurn("assistant", "prior answer")],
