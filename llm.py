@@ -207,10 +207,27 @@ class LlamaBackend:
         return text
 
 
+def _strip_image_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    cleaned: list[dict[str, Any]] = []
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, list):
+            text_parts = [
+                str(part.get("text", ""))
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            ]
+            cleaned.append({**msg, "content": "\n".join(p for p in text_parts if p).strip()})
+        else:
+            cleaned.append(msg)
+    return cleaned
+
+
 class GroqBackend:
     """Groq OpenAI-compatible chat completions backend (e.g. qwen/qwen3.8-27b)."""
 
     ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+    FALLBACK_MODELS = ("openai/gpt-oss-20b", "openai/gpt-oss-120b")
     supports_vision = True
 
     def __init__(
@@ -230,46 +247,64 @@ class GroqBackend:
     def generate(self, messages: list[dict[str, Any]], max_tokens: int, temperature: float) -> str:
         import httpx
 
-        t0 = time.monotonic()
-        response = httpx.post(
-            self.ENDPOINT,
-            headers={
-                "Authorization": f"Bearer {self._api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": self.model,
-                "messages": messages,
-                "max_tokens": max_tokens,
+        candidates = [self.model] + [m for m in self.FALLBACK_MODELS if m != self.model]
+        last_error: RuntimeError | None = None
+        for idx, model in enumerate(candidates):
+            payload_messages = messages if idx == 0 else _strip_image_blocks(messages)
+            t0 = time.monotonic()
+            body: dict[str, Any] = {
+                "model": model,
+                "messages": payload_messages,
+                "max_tokens": max(max_tokens, 512) if model.startswith("openai/gpt-oss") else max_tokens,
                 "temperature": temperature,
                 "top_p": 0.92,
                 "presence_penalty": 0.3,
                 "frequency_penalty": 0.3,
-            },
-            timeout=self._timeout,
-        )
-        latency_ms = int((time.monotonic() - t0) * 1000)
-        if response.status_code >= 400:
-            raise RuntimeError(
-                f"Groq API error {response.status_code} for {self.model}: {response.text[:240]}"
+            }
+            if model.startswith("openai/gpt-oss"):
+                body["reasoning_effort"] = "low"
+            response = httpx.post(
+                self.ENDPOINT,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+                timeout=self._timeout,
             )
-        data = response.json()
-        usage = data.get("usage") or {}
-        headers = response.headers
-        self.last_usage = {
-            "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
-            "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
-            "total_tokens": int(usage.get("total_tokens", 0) or 0),
-            "latency_ms": latency_ms,
-            "remaining_requests": headers.get("x-ratelimit-remaining-requests", ""),
-            "limit_requests": headers.get("x-ratelimit-limit-requests", ""),
-            "remaining_tokens": headers.get("x-ratelimit-remaining-tokens", ""),
-            "limit_tokens": headers.get("x-ratelimit-limit-tokens", ""),
-        }
-        choices = data.get("choices") or []
-        if not choices:
-            return ""
-        return str(choices[0].get("message", {}).get("content", "")).strip()
+            latency_ms = int((time.monotonic() - t0) * 1000)
+            if response.status_code == 429:
+                last_error = RuntimeError(
+                    f"Groq API error 429 for {model}: {response.text[:240]}"
+                )
+                if idx + 1 < len(candidates):
+                    log.warning("Groq 429 on %s; trying fallback model %s", model, candidates[idx + 1])
+                    continue
+                raise last_error
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    f"Groq API error {response.status_code} for {model}: {response.text[:240]}"
+                )
+            data = response.json()
+            usage = data.get("usage") or {}
+            headers = response.headers
+            self.last_usage = {
+                "model": model,
+                "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+                "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
+                "total_tokens": int(usage.get("total_tokens", 0) or 0),
+                "latency_ms": latency_ms,
+                "remaining_requests": headers.get("x-ratelimit-remaining-requests", ""),
+                "limit_requests": headers.get("x-ratelimit-limit-requests", ""),
+                "remaining_tokens": headers.get("x-ratelimit-remaining-tokens", ""),
+                "limit_tokens": headers.get("x-ratelimit-limit-tokens", ""),
+            }
+            choices = data.get("choices") or []
+            if not choices:
+                return ""
+            return str(choices[0].get("message", {}).get("content", "")).strip()
+        assert last_error is not None
+        raise last_error
 
 
 class EchoBackend:

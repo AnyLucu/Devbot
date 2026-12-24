@@ -1331,7 +1331,11 @@ async def _run_generation(
                 state.record_usage(used_backend_name, used_backend, answer=answer)
                 if answer and (not recent_bot or not _is_too_similar(answer, recent_bot)):
                     break
-    except Exception:
+    except Exception as exc:
+        if "429" in str(exc):
+            log.warning("All Groq models rate-limited for chat %s: %s", chat.id, exc)
+            await message.reply_text("Aww cuties, my API limit is taking a little nap~ Try again in a bit! 🥺")
+            return
         log.exception("Inference failed for chat %s", chat.id)
         await message.reply_text("Aww sorry love, my brain got a little dizzy. Try again in a sec?")
         return
@@ -1582,6 +1586,9 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         level=logging.INFO,
     )
+    # Prevent httpx from logging full Telegram bot URLs (which contain the bot token).
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     settings = Settings.from_env()
     if args.model:
         settings = replace(settings, model_path=args.model)
