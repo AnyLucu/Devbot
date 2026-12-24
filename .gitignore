@@ -1,0 +1,10 @@
+.env
+state.json
+chats.json
+history.json
+backends.json
+usage.json
+models/*.gguf
+models/*.part
+__pycache__/
+*.pyc

@@ -1,0 +1,35 @@
+# Verified device & dev knowledge for Xiaomi "tornado" (MT6835)
+# Edit this file and send /reload in Telegram to update live.
+
+DEVICE FAMILY (codename: tornado):
+- Models sharing codename "tornado": Redmi 15C 5G, Redmi 15R 5G, Redmi 17C 5G, POCO C85 5G.
+- Do NOT confuse with 4G sibling codename "dew" or older MT6835 sibling "air" (Redmi 13C 5G / POCO M6 5G). Never flash firmware/images from another codename.
+
+HARDWARE SPECS:
+- SoC: MediaTek Dimensity 6300 (MT6835T, 6nm).
+- CPU: Octa-core (2x Cortex-A76 @ 2.4 GHz + 6x Cortex-A55 @ 2.0 GHz).
+- GPU: ARM Mali-G57 MC2.
+- Display: 6.9" HD+ (720x1600) IPS LCD, up to 120Hz adaptive refresh rate.
+- Memory/Storage: 4GB/6GB/8GB RAM (LPDDR4X), 128GB/256GB storage, microSD slot.
+- Battery/Charging: 6000 mAh, 33W fast charging via USB-C.
+- Cameras: 50MP main rear (+ helper lens), 8MP front.
+- Other: Side-mounted fingerprint, IP64, 3.5mm jack, BT 5.4, dual-band Wi-Fi, NFC (market dependent).
+
+SOFTWARE & GKI PARTITION LAYOUT:
+- Ships with Android 15 + Xiaomi HyperOS (HyperOS 2+ depending on region/updates).
+- Uses modern Android GKI (Generic Kernel Image) split boot architecture (Boot Header v4):
+  * boot.img: Core GKI kernel binary (Image / Image.gz) ONLY. No ramdisk.
+  * init_boot.img: Generic ramdisk. Patch init_boot.img (NOT boot.img) for Magisk or KernelSU (LKM mode).
+  * vendor_boot.img: Device tree (dtb), kernel cmdline, early vendor ramdisk kernel modules.
+  * recovery: These devices typically do NOT have a dedicated recovery partition; custom recoveries (TWRP / OrangeFox) are flashed to vendor_boot.
+
+KERNEL & CUSTOM ROM DEV:
+- Official kernel drops: MiCode/Xiaomi_Kernel_OpenSource on GitHub.
+- Community MT6835 ecosystem: github.com/mt6835-devs (android_device_xiaomi_tornado, android_kernel_xiaomi_mt6835, android_kernel_xiaomi_mt6835-modules).
+- Rooting / KernelSU: Match exact stock firmware version, region, and kernel KMI string (uname -r). KernelSU / KernelSU Next (LKM mode) patches init_boot.img. Advanced setups use SUSFS and AnyKernel3 / Horizon Kernel Flasher zips.
+- Flashing safety:
+  * Unlocking bootloader wipes all user data.
+  * Always dump/backup stock boot, init_boot, vendor_boot, and vbmeta matching the current build before flashing.
+  * Extract exact stock images using payload dumper from matching official fastboot/OTA ROM.
+  * For bootloops: flash back stock init_boot / boot / vendor_boot from fastboot (matching slot/current build) or check vbmeta verification.
+  * Never invent exact firmware build numbers, URLs, or unverified commands; ask for uname -r, build version, or exact fastboot/logcat error when needed.

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: anylucu-telegram-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: python bot.py
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: DISABLE_LOCAL_MODEL
+        value: "true"

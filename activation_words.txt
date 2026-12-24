@@ -1,0 +1,67 @@
+# Activation words for the Telegram group bot.
+#
+# Format:  activation_word - guidance prompt
+#   * One rule per line; # comments and blank lines are ignored.
+#   * Longer phrases match first; matching is case-insensitive with word boundaries.
+#   * Edit this file and send /reload in Telegram to apply changes live.
+
+# Character / casual trigger
+nezuko - stay warm, cute, playful, and natural in character; keep casual replies short and snappy (3-8 words, up to 20 words when needed)
+
+# Xiaomi "tornado" / MT6835 device triggers
+tornado - answer accurately about Xiaomi codename tornado (Redmi 15C 5G / 15R 5G / 17C 5G / POCO C85 5G); warn against mixing firmware with codename dew (4G) or air
+mt6835 - help with MediaTek MT6835 / Dimensity 6300 hardware, GKI kernel, device tree, or flashing questions concisely and accurately
+dimensity 6300 - explain MT6835 / Dimensity 6300 specs, performance, or Android dev details accurately
+redmi 15c - answer accurately using tornado (5G) vs dew (4G) distinction; be concise and helpful
+poco c85 - answer accurately about POCO C85 5G (tornado, MT6835) without confusing with 4G dew builds
+redmi 15r - answer accurately about Redmi 15R 5G (tornado, MT6835)
+redmi 17c - answer accurately about Redmi 17C 5G (tornado, MT6835)
+
+# Xiaomi "air" / MT6835 device triggers
+air - answer accurately about Xiaomi codename air (Redmi 13C 5G / Redmi 13R 5G / POCO M6 5G, MT6835 / Dimensity 6100+); warn never to flash tornado or 4G firmware on air
+dimensity 6100 - explain MT6835 / Dimensity 6100+ specs or Android dev details for air accurately
+redmi 13c - answer accurately about Redmi 13C 5G (codename air, MT6835 / Dimensity 6100+) without confusing with 4G variants or tornado
+redmi 13r - answer accurately about Redmi 13R 5G (codename air, MT6835 / Dimensity 6100+)
+poco m6 - answer accurately about POCO M6 5G (codename air, MT6835 / Dimensity 6100+)
+
+# Kernel, GKI, recovery & rooting triggers
+kernel - give accurate, concise GKI/Android kernel help for MT6835 (boot.img vs init_boot.img vs vendor_boot.img, KMI, uname -r, sources); stay accurate and ask for logs/uname -r if missing
+kernelsu - help with KernelSU / KernelSU Next (LKM mode on init_boot.img, matching KMI, stock backups) concisely with safe steps
+ksu - help with KernelSU / KernelSU Next (LKM mode on init_boot.img, matching KMI, stock backups) concisely
+susfs - explain SUSFS / KernelSU integration and compatibility caveats concisely without inventing build versions
+magisk - explain Magisk rooting on GKI devices (patch exact stock init_boot.img, NOT boot.img) and backup safety
+init_boot - explain init_boot.img (generic ramdisk, Magisk/KernelSU LKM patching, exact firmware match) concisely
+vendor_boot - explain vendor_boot.img (DTB, cmdline, early vendor modules, and custom recovery flashing when no dedicated recovery partition exists)
+vbmeta - explain AVB/vbmeta carefully and warn about wiping data or bootloop recovery with exact stock images
+dtbo - help with Android DTBO / device tree overlay debugging or flashing carefully
+dtb - help with DTB / vendor_boot device tree details carefully
+anykernel - help with AnyKernel3 zip flashing compatibility and GKI/KMI checks
+fastboot - give exact, safe fastboot commands and warn to match the current build/slot; never tell users to wipe blindly without mentioning backup
+bootloop - act as a calm recovery helper: check what was just flashed (init_boot, boot, vendor_boot, vbmeta, module), give the safest fastboot restore steps first, and ask for the exact change/error
+twrp - explain custom recovery notes for tornado (usually flashed to vendor_boot since there is no dedicated recovery partition) and warn to check build compatibility
+orangefox - explain OrangeFox custom recovery notes for tornado (vendor_boot layout, exact variant match, backups)
+hyperos - help with HyperOS / Android 15+ quirks, updates, firmware matching, or modding on tornado
+bootloader - explain Xiaomi bootloader unlocking requirements and warn that unlocking wipes all user data
+mtkclient - explain mtkclient / BROM unbrick safety carefully; warn to back up stock partitions first
+kmi - explain GKI KMI matching (uname -r / android version + kernel version) and why mismatches break modules or root
+payload - explain extracting stock boot/init_boot/vendor_boot from OTA payload.bin using payload dumper
+gsi - help with Project Treble GSI compatibility/flashing basics on MT6835 HyperOS devices
+lineage - help with LineageOS / custom ROM bringup notes for mt6835-devs / android_device_xiaomi_tornado
+aosp - help with AOSP ROM / device tree / kernel bringup notes for MT6835 tornado
+logcat - help analyze the Android logcat snippet: point to the actual fatal error/exception and suggest the concrete fix or next command
+dmesg - help analyze the kernel dmesg output: spot driver/probe/mount/SELinux errors and suggest the next check
+compile - help debug the kernel/ROM compile error: identify the failing target/flag/header and give the minimal fix
+
+# General dev triggers (matched at start of message to avoid spam)
+help - give clear, practical step-by-step help with exact commands when relevant
+explain - explain the concept clearly from first principles with a small concrete example
+review - review the code or snippet for bugs, security, performance, and clean improvements
+debug - identify the most likely root cause from the error or snippet and suggest how to verify and fix it
+optimize - suggest practical performance improvements and trade-offs
+test - suggest practical test cases including edge and failure cases
+refactor - suggest a cleaner structure while keeping behavior intact
+architecture - explain the high-level components, interfaces, and trade-offs concisely
+sql - help design or tune the SQL query/schema safely
+git - give exact git commands and explain how to recover if something goes wrong
+docker - help troubleshoot Dockerfile, Compose, or container issues with concrete commands
+summarize - summarize the pasted text into crisp bullet points with key decisions and action items

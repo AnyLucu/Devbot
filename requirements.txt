@@ -1,0 +1,5 @@
+python-telegram-bot>=21.0,<23.0
+python-dotenv>=1.0
+# Local CPU inference backend (GGUF / llama.cpp).
+# On platforms without prebuilt wheels this compiles from source (needs cmake + a C++ compiler).
+llama-cpp-python>=0.3.0

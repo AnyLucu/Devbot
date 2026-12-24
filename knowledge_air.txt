@@ -1,0 +1,36 @@
+# Verified device & dev knowledge for Xiaomi "air" (MT6835)
+# Edit this file and send /reload in Telegram to update live.
+
+DEVICE FAMILY (codename: air):
+- Models sharing codename "air": Redmi 13C 5G, Redmi 13R 5G, POCO M6 5G.
+- Same MediaTek MT6835 platform family as "tornado" (Redmi 15C 5G / POCO C85 5G), which uses the higher-clocked Dimensity 6300 (MT6835T).
+- NEVER flash firmware, boot, vendor_boot, or ROMs from "tornado" (or 4G "gale"/"dew") onto "air"! Always match codename "air" and exact firmware region.
+
+HARDWARE SPECS:
+- SoC: MediaTek Dimensity 6100+ (MT6835, 6nm).
+- CPU: Octa-core (2x Cortex-A76 @ 2.2 GHz + 6x Cortex-A55 @ 2.0 GHz).
+- GPU: ARM Mali-G57 MC2.
+- Display: 6.74" HD+ (720x1600) IPS LCD, 90Hz, Corning Gorilla Glass.
+- Memory/Storage: 4GB/6GB/8GB RAM (LPDDR4X), 128GB/256GB UFS 2.2, microSDXC slot.
+- Battery/Charging: 5000 mAh, 18W wired charging via USB-C 2.0.
+- Cameras: 50MP f/1.8 main rear (+ auxiliary lens), 5MP front (varies slightly by region).
+- Other: Side-mounted fingerprint, 3.5mm jack, Bluetooth 5.3, dual-band Wi-Fi.
+
+SOFTWARE & GKI / PARTITION NOTES:
+- Shipped with Android 13 (MIUI), upgraded to Xiaomi HyperOS.
+- Modern MediaTek MT6835 GKI architecture:
+  * boot.img: Core GKI kernel binary (Image / Image.gz).
+  * init_boot.img: Generic ramdisk (used on newer GKI layouts — always verify your exact firmware's partition list before patching for Magisk/KernelSU!).
+  * vendor_boot.img: Device tree (dtb), kernel cmdline, vendor ramdisk modules (lib/modules).
+  * recovery: Check the exact recovery/ROM guide for your build (some MT6835 builds use dedicated recovery or vendor_boot).
+
+KERNEL & CUSTOM ROM DEV:
+- Community MT6835 trees: github.com/xiaomi-mt6835-devspace (android_device_xiaomi_air, android_device_xiaomi_air-kernel, android_vendor_xiaomi_air) and github.com/mt6835-devs.
+- Official kernel drops: MiCode/Xiaomi_Kernel_OpenSource on GitHub.
+- Rooting / KernelSU / Flashing safety:
+  * Unlocking bootloader wipes all user data.
+  * Match exact stock firmware version, region, and kernel KMI string (uname -r).
+  * Always back up stock boot, init_boot (if present), vendor_boot, and vbmeta before flashing.
+  * Extract stock images with payload dumper from the exact matching official fastboot/OTA ROM.
+  * For bootloops: flash back stock images from fastboot matching your current build/slot.
+  * Never invent exact firmware build numbers, URLs, or unverified commands; ask for uname -r, build version, or exact fastboot/logcat/dmesg output when needed.
